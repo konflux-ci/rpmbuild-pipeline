@@ -73,7 +73,7 @@ spec:
         configuration, dist-git-client, koji-client, and other RPM-build related
         tooling.
       name: script-environment-image
-      default: quay.io/redhat-user-workloads/rpm-build-pipeline-tenant/environment:latest@sha256:8fbe8cbe365fd54e0f363a621daf087d2949f1c04772e6422f3ab3a9139fde4d
+      default: quay.io/redhat-user-workloads/rpm-build-pipeline-tenant/environment:latest@sha256:6dfcf17fc67304423ab2b71ee023a32e29e6d85f89a7ca8f54245885b20904df
       type: string
     - name: ociStorage
       description: |
