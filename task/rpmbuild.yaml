@@ -365,6 +365,95 @@ spec:
 
         true archive explosion finished
 
+    - name: normalize-cargo-lock
+      image: $(params.script-environment-image)
+      workingDir: /var/workdir
+      env:
+        - name: PLATFORM
+          value: $(params.PLATFORM)
+        - name: ARCH
+          value: $(params.arch)
+      script: |
+        #!/usr/bin/env bash
+        # run-syft scans the extracted SRPM sources, so without this step it reports every
+        # Cargo.lock it finds: the unpatched Source0 lockfile (patches are never applied) and
+        # the lockfiles shipped inside vendored crates. That inflates the SBOM with crate
+        # versions that are not in the RPM and makes the scan slow and memory hungry.
+        # The built RPMs declare what they really bundle via bundled(crate(NAME)) = VERSION
+        # provides. When they declare any, replace all Cargo.lock files in the extracted SRPM
+        # tree with a single Cargo.lock listing exactly those crates. If no built RPM declares
+        # a bundled crate, nothing changes. A failure here keeps the extracted sources as they
+        # are instead of failing the build.
+        if [ "${PLATFORM}" = "localhost" ]; then
+          echo "Step skipped - architecture ${ARCH} not selected for build"
+          exit 0
+        fi
+
+        python3 - "results/${ARCH}" rpm-extracted <<'PY' || echo "WARNING: normalizing Cargo.lock files in the extracted SRPM failed, keeping the original lockfiles" >&2
+        import os
+        import subprocess
+        import sys
+
+        PROVIDE_PREFIX = "bundled(crate("
+
+
+        def bundled_crates(results_dir):
+            crates = set()
+            for entry in sorted(os.listdir(results_dir)):
+                if not entry.endswith(".rpm") or entry.endswith(".src.rpm"):
+                    continue
+                out = subprocess.run(
+                    ["rpm", "-qp", "--provides", os.path.join(results_dir, entry)],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                ).stdout
+                for line in out.splitlines():
+                    if not line.startswith(PROVIDE_PREFIX):
+                        continue
+                    name, _, rest = line[len(PROVIDE_PREFIX):].partition("))")
+                    version = rest.partition("=")[2].strip()
+                    if name and version:
+                        # RPM spells a pre-release "~" (0.6.0~rc.8), crates use "-" (0.6.0-rc.8)
+                        crates.add((name, version.replace("~", "-")))
+            return crates
+
+
+        def toml_string(value):
+            return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+        def normalize(src_dir, crates):
+            lines = [
+                "# Generated from the bundled(crate(...)) provides of the built RPMs.",
+                "version = 4",
+                "",
+            ]
+            for name, version in sorted(crates):
+                lines += ["[[package]]", f"name = {toml_string(name)}", f"version = {toml_string(version)}", ""]
+            new_lock = os.path.join(src_dir, "Cargo.lock.bundled")
+            with open(new_lock, "w", encoding="utf-8") as handle:
+                handle.write("\n".join(lines))
+            removed = 0
+            for current, _, files in os.walk(src_dir):
+                if "Cargo.lock" in files:
+                    os.remove(os.path.join(current, "Cargo.lock"))
+                    removed += 1
+            os.replace(new_lock, os.path.join(src_dir, "Cargo.lock"))
+            print(f"{src_dir}: replaced {removed} Cargo.lock files with one listing {len(crates)} bundled crates")
+
+
+        results_dir, extracted_root = sys.argv[1:3]
+        crates = bundled_crates(results_dir)
+        if not crates:
+            print("No bundled(crate(...)) provides in the built RPMs; leaving the extracted sources unchanged")
+        else:
+            for entry in sorted(os.listdir(extracted_root)):
+                path = os.path.join(extracted_root, entry)
+                if entry.endswith(".src") and os.path.isdir(path):
+                    normalize(path, crates)
+        PY
+
     - name: run-syft
       image: registry.access.redhat.com/rh-syft-tech-preview/syft-rhel9:1.29.0@sha256:dc0da6b4448428e625271b542cc029ab03de92f75ea50d6d63b1d088d20bbd28
       computeResources:
