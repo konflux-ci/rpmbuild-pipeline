@@ -10,7 +10,7 @@ jobs:
   pre-commit:
     runs-on: ubuntu-latest
     container:
-      image: quay.io/redhat-artifact-storage/pre-commit-image@sha256:3b4f049565c3b66de0118f1105517e4f945c061ead80a3ca75837f65045a9e32
+      image: quay.io/redhat-artifact-storage/pre-commit-image@sha256:2c69762331977e18073dd02fa0a4c621ea66365174deff1b1ee7f037f5102f1f
 
     steps:
       - name: Repository checkout
