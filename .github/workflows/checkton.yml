@@ -20,6 +20,7 @@ jobs:
         with:
           # Differential checkton requires full git history
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Run Checkton
         id: checkton
